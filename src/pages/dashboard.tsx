@@ -6,6 +6,7 @@ import {
   Search, Trash2, Copy, Eye, ChevronRight, Sparkles, TrendingUp, User, Home, Edit3, Target,
 } from "lucide-react";
 import { formatDistanceToNow } from "date-fns";
+import { parseJsonResponse } from "@/lib/http";
 
 interface Resume {
   id: string;
@@ -44,6 +45,7 @@ export default function Dashboard() {
   const [userEmail, setUserEmail] = React.useState("");
   const [resumes, setResumes] = React.useState<Resume[]>([]);
   const [loading, setLoading] = React.useState(true);
+  const [loadError, setLoadError] = React.useState("");
   const [searchQuery, setSearchQuery] = React.useState("");
   const [creating, setCreating] = React.useState(false);
   const [aiLoading, setAiLoading] = React.useState<string | null>(null);
@@ -105,21 +107,37 @@ export default function Dashboard() {
     }
   };
 
-  React.useEffect(() => {
-    async function load() {
-      const userId = localStorage.getItem("userId");
-      if (!userId) { router.push("/"); return; }
+  const loadDashboard = React.useCallback(async () => {
+    const userId = localStorage.getItem("userId");
+    if (!userId) {
+      router.push("/");
+      return;
+    }
 
+    setLoading(true);
+    setLoadError("");
+
+    try {
       const userRes = await fetch("/api/auth/me", { headers: { "user-id": userId } });
-      if (!userRes.ok) { router.push("/"); return; }
-      const user = await userRes.json();
+      if (userRes.status === 401 || userRes.status === 404) {
+        localStorage.removeItem("userId");
+        router.push("/");
+        return;
+      }
+
+      const user = await parseJsonResponse<{ email?: string; name?: string }>(
+        userRes,
+        "Unable to verify your session."
+      );
       setUserEmail(user.email || "");
       setUserName(user.name || user.email?.split("@")[0] || "User");
 
       const resResumes = await fetch("/api/resumes", { headers: { "user-id": userId } });
-      const data = await resResumes.json();
+      if (resResumes.ok) {
+        const data = await resResumes.json();
+        setResumes(data || []);
+      }
 
-      setResumes(data || []);
       const statsRes = await fetch("/api/stats", { headers: { "user-id": userId } });
       if (statsRes.ok) {
         const statsData = await statsRes.json();
@@ -128,9 +146,15 @@ export default function Dashboard() {
         setTotalResumes(statsData.totalResumes || 0);
       }
       setLoading(false);
+    } catch (err) {
+      setLoadError(err instanceof Error ? err.message : "Failed to load dashboard.");
+      setLoading(false);
     }
-    load();
   }, [router]);
+
+  React.useEffect(() => {
+    loadDashboard();
+  }, [loadDashboard]);
 
   async function handleLogout() {
     localStorage.removeItem("userId");
@@ -186,6 +210,25 @@ export default function Dashboard() {
       <div className="min-h-screen flex items-center justify-center bg-background">
         <motion.div className="w-10 h-10 rounded-full border-2 border-transparent" style={{ borderTopColor: "hsl(var(--neon-blue))" }}
           animate={{ rotate: 360 }} transition={{ duration: 1, repeat: Infinity, ease: "linear" }} />
+      </div>
+    );
+  }
+
+  if (loadError) {
+    return (
+      <div className="min-h-screen flex items-center justify-center bg-background px-6">
+        <div className="glass-card max-w-md w-full p-8 text-center space-y-4">
+          <h2 className="text-xl font-display font-bold text-foreground">Unable to load dashboard</h2>
+          <p className="text-sm text-destructive">{loadError}</p>
+          <div className="flex items-center justify-center gap-3 pt-2">
+            <button onClick={loadDashboard} className="cta-button !w-auto !px-5 !py-2 text-sm">
+              Retry
+            </button>
+            <button onClick={handleLogout} className="px-4 py-2 rounded-lg text-sm border border-border text-muted-foreground hover:text-foreground transition-colors">
+              Back to Sign In
+            </button>
+          </div>
+        </div>
       </div>
     );
   }

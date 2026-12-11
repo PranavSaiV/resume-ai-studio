@@ -4,6 +4,7 @@ import { motion, AnimatePresence } from "framer-motion";
 import {
   Loader2, Mail, Lock, User, ArrowRight, Zap, CheckCircle2, Download, Eye, EyeOff,
 } from "lucide-react";
+import { parseJsonResponse } from "@/lib/http";
 
 type AuthTab = "login" | "signup";
 
@@ -78,53 +79,63 @@ export default function AuthPage() {
   const [success, setSuccess] = React.useState("");
   const router = useRouter();
 
-  async function onLogin(e: React.FormEvent<HTMLFormElement>) {
-    e.preventDefault();
+  async function submitAuth(
+    endpoint: string,
+    payload: Record<string, string>,
+    successMessage: string,
+    fallbackError: string
+  ) {
     setIsLoading(true);
     setError("");
     setSuccess("");
 
-    const formData = new FormData(e.currentTarget);
-    const email = formData.get("email") as string;
-    const password = formData.get("password") as string;
-
     try {
-      const res = await fetch("/api/auth/login", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ email, password }) });
-      const data = await res.json();
-      if (!res.ok) throw new Error(data.error || "Login failed");
+      const res = await fetch(endpoint, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(payload),
+      });
+      const data = await parseJsonResponse<{ userId?: string }>(res, fallbackError);
+      if (!data.userId) {
+        throw new Error(fallbackError);
+      }
       localStorage.setItem("userId", data.userId);
-      setSuccess("Login successful! Redirecting...");
+      setSuccess(successMessage);
       setTimeout(() => router.push("/dashboard"), 500);
-    } catch (err: any) {
-      setError(err.message || "Login failed");
+    } catch (err) {
+      setError(err instanceof Error ? err.message : fallbackError);
     } finally {
       setIsLoading(false);
     }
   }
 
+  async function onLogin(e: React.FormEvent<HTMLFormElement>) {
+    e.preventDefault();
+    const formData = new FormData(e.currentTarget);
+    const email = (formData.get("email") as string) || "";
+    const password = (formData.get("password") as string) || "";
+
+    await submitAuth(
+      "/api/auth/login",
+      { email, password },
+      "Login successful! Redirecting...",
+      "Login failed"
+    );
+  }
+
   async function onSignUp(e: React.FormEvent<HTMLFormElement>) {
     e.preventDefault();
-    setIsLoading(true);
-    setError("");
-    setSuccess("");
-
     const formData = new FormData(e.currentTarget);
-    const email = formData.get("email") as string;
-    const password = formData.get("password") as string;
-    const name = formData.get("name") as string;
+    const email = (formData.get("email") as string) || "";
+    const password = (formData.get("password") as string) || "";
+    const name = (formData.get("name") as string) || "";
 
-    try {
-      const res = await fetch("/api/auth/signup", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ email, password, name }) });
-      const data = await res.json();
-      if (!res.ok) throw new Error(data.error || "Signup failed");
-      localStorage.setItem("userId", data.userId);
-      setSuccess("Account created! Redirecting...");
-      setTimeout(() => router.push("/dashboard"), 500);
-    } catch (err: any) {
-      setError(err.message || "Signup failed");
-    } finally {
-      setIsLoading(false);
-    }
+    await submitAuth(
+      "/api/auth/signup",
+      { email, password, name },
+      "Account created! Redirecting...",
+      "Signup failed"
+    );
   }
 
   return (
